@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: k8s-app-service
+  namespace: gitlab-runner
+spec:
+  type: NodePort
+  selector:
+    pod-template-hash: 6f9787bd49
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

@@ -1,0 +1,27 @@
+---
+- name: Configure kubelet on all nodes
+  hosts: k8s
+  become: yes
+  
+  tasks:
+    - name: Create kubelet default directory
+      file:
+        path: /etc/default
+        state: directory
+        mode: '0755'
+
+    - name: Configure kubelet to use correct node IP
+      lineinfile:
+        path: /etc/default/kubelet
+        regexp: '^KUBELET_EXTRA_ARGS='
+        line: 'KUBELET_EXTRA_ARGS="--node-ip={{ k8s_node_ip }}"'
+        create: yes
+      notify: restart kubelet
+
+  handlers:
+    - name: restart kubelet
+      systemd:
+        name: kubelet
+        state: restarted
+        daemon_reload: yes
+...

@@ -1,0 +1,132 @@
+---
+- name: Установка GitLab CE
+  hosts: gitlab
+  become: yes
+  vars_files:
+    - ../../group_vars/all.yml
+
+  handlers:
+    - name: reconfigure gitlab
+      command: gitlab-ctl reconfigure
+
+  tasks:
+    # ============================================
+    # 1. УСТАНОВКА
+    # ============================================
+    - name: Проверка, установлен ли GitLab
+      command: which gitlab-ctl
+      register: gitlab_installed
+      changed_when: false
+      failed_when: false
+
+    - name: Установка зависимостей
+      package:
+        name:
+          - curl
+          - openssh-server
+          - ca-certificates
+          - tzdata
+          - perl
+          - gnupg
+        state: present
+        update_cache: yes
+      when: gitlab_installed.rc != 0
+
+    - name: Добавление репозитория GitLab
+      shell: curl -sS https://packages.gitlab.com/install/repositories/gitlab/gitlab-ce/script.deb.sh | sudo bash
+      args:
+        creates: /etc/apt/sources.list.d/gitlab_gitlab-ce.list
+      when: gitlab_installed.rc != 0
+
+    - name: Установка GitLab
+      package:
+        name: gitlab-ce
+        state: present
+      environment:
+        EXTERNAL_URL: "{{ gitlab_external_url }}"
+      when: gitlab_installed.rc != 0
+      register: gitlab_install
+
+    # ============================================
+    # 2. ГЕНЕРАЦИЯ СЕРТИФИКАТОВ
+    # ============================================
+    - name: Создание директории для SSL
+      file:
+        path: /etc/gitlab/ssl
+        state: directory
+        mode: '0755'
+
+    - name: Генерация SSL сертификата
+      command: >
+        openssl req -x509 -nodes -days 365 -newkey rsa:2048
+        -keyout /etc/gitlab/ssl/{{ gitlab_ssl_cert_name }}.key
+        -out /etc/gitlab/ssl/{{ gitlab_ssl_cert_name }}.crt
+        -subj "/CN={{ gitlab_external_url | regex_replace('^https?://', '') }}"
+      args:
+        creates: /etc/gitlab/ssl/{{ gitlab_ssl_cert_name }}.crt
+
+    - name: Права на сертификаты
+      file:
+        path: "/etc/gitlab/ssl/{{ item }}"
+        mode: '0644'
+      loop:
+        - "{{ gitlab_ssl_cert_name }}.crt"
+        - "{{ gitlab_ssl_cert_name }}.key"
+
+    # ============================================
+    # 3. ПРАВКА КОНФИГА
+    # ============================================
+    - name: Бекап текущего конфига
+      copy:
+        src: /etc/gitlab/gitlab.rb
+        dest: "/etc/gitlab/gitlab.rb.backup"
+        remote_src: yes
+      ignore_errors: yes
+
+    - name: Применение конфигурации
+      template:
+        src: ../../templates/gitlab.rb.j2
+        dest: /etc/gitlab/gitlab.rb
+        mode: '0600'
+      notify: reconfigure gitlab
+
+    # ============================================
+    # 4. РЕКОНФИГУРАЦИЯ
+    # ============================================
+    - name: Ожидание завершения реконфигурации
+      meta: flush_handlers
+
+    - name: Проверка статуса
+      command: gitlab-ctl status
+      register: gitlab_status
+      changed_when: false
+
+    - name: Статус GitLab
+      debug:
+        var: gitlab_status.stdout_lines
+
+    # ============================================
+    # 5. УСТАНОВКА ПАРОЛЯ
+    # ============================================
+    - name: Установка пароля root
+      shell: |
+        gitlab-rails runner "
+          user = User.find_by(username: 'root');
+          user.password = '{{ gitlab_root_password }}';
+          user.password_confirmation = '{{ gitlab_root_password }}';
+          user.password_expires_at = nil;
+          user.save!
+        "
+      when: gitlab_root_password is defined
+
+    # ============================================
+    # 6. ИТОГ
+    # ============================================
+    - name: Информация
+      debug:
+        msg:
+          - "==========================================="
+          - "GitLab URL: {{ gitlab_external_url }}"
+          - "Логин: root"
+          - "Пароль: {{ gitlab_root_password }}"
+          - "==========================================="

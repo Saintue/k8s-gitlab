@@ -1,0 +1,58 @@
+---
+- name: Install flannel with correct interface
+  hosts: control
+  vars:
+    k8s_user: "vagrant"
+    flannel_iface: "enp0s8"
+  tasks:
+
+    - name: Remove existing flannel if present
+      become: true
+      become_user: "{{ k8s_user }}"
+      shell: |
+        kubectl delete namespace kube-flannel --ignore-not-found=true
+      register: cleanup
+      ignore_errors: yes
+
+    - name: Wait for namespace deletion
+      pause:
+        seconds: 5
+
+    - name: Download, patch and apply flannel
+      become: true
+      become_user: "{{ k8s_user }}"
+      shell: |
+        wget -q https://raw.githubusercontent.com/flannel-io/flannel/master/Documentation/kube-flannel.yml -O /tmp/kube-flannel.yml
+        sed -i '/- --kube-subnet-mgr/a\        - --iface={{ flannel_iface }}' /tmp/kube-flannel.yml
+        grep -A3 "kube-subnet-mgr" /tmp/kube-flannel.yml
+        kubectl apply -f /tmp/kube-flannel.yml
+        sleep 10
+        kubectl get pods -n kube-flannel -o wide
+      register: flannel_install
+
+    - name: Show flannel installation output
+      debug:
+        var: flannel_install.stdout_lines
+
+    - name: Wait for flannel pods to be ready
+      become: true
+      become_user: "{{ k8s_user }}"
+      shell: |
+        kubectl wait --for=condition=ready pod -l app=flannel -n kube-flannel --timeout=120s
+      register: wait_result
+      retries: 3
+      delay: 10
+      until: wait_result.rc == 0
+
+    - name: Verify flannel is using correct IP
+      become: true
+      become_user: "{{ k8s_user }}"
+      shell: |
+        echo "=== Public IPs от Flannel ==="
+        kubectl get nodes -o json | grep -E '"name"|"public-ip"' | grep -v "10.0.2" || echo "No 10.0.2.x IPs found"
+      register: flannel_ips
+
+    - name: Show verification
+      debug:
+        var: flannel_ips.stdout_lines
+...

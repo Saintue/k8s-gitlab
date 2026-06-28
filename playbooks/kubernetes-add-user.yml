@@ -1,0 +1,17 @@
+---
+- name: Setup kubectl for user
+  hosts: control
+  vars:
+    k8s_user: "vagrant"
+    
+  tasks:
+    - name: Setup kubectl config for {{ k8s_user }}
+      become: yes
+      become_user: "{{ k8s_user }}"
+      shell: |
+        mkdir -p $HOME/.kube
+        sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
+        sudo chown $(id -u):$(id -g) $HOME/.kube/config
+      args:
+        creates: "/home/{{ k8s_user }}/.kube/config"
+...

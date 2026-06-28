@@ -1,0 +1,13 @@
+---
+  - name: git test
+    hosts: vagrant3
+    vars:
+      repo_url: git@github.com:ansiblebook/mezzanine_example.git
+      proj_path: /home/vagrant/project
+    tasks:
+      - name: checout git
+        git:
+          repo: "{{ repo_url }}"
+          dest: "{{ proj_path }}"
+          version: master
+          accept_hostkey: true

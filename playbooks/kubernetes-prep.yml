@@ -1,0 +1,136 @@
+---
+  - name: k8s prep
+    hosts: k8s
+    become: true
+    tasks:
+      - name: swapoff
+        command: swapoff -a
+        changed_when: false
+    
+      - name: configure kernel for k8s
+        copy: 
+          dest: /etc/modules-load.d/k8s.conf
+          content: |
+            overlay
+            br_netfilter
+          owner: root
+          group: root
+          mode: '0644'
+    
+      - name: Load kernel modules
+        modprobe:
+          name: "{{ item }}"
+          state: present
+        loop:
+          - overlay
+          - br_netfilter
+
+      - name: network params
+        copy:
+          dest: /etc/sysctl.d/k8s.conf
+          content: |
+            net.bridge.bridge-nf-call-iptables  = 1
+            net.bridge.bridge-nf-call-ip6tables = 1
+            net.ipv4.ip_forward                 = 1
+          owner: root
+          group: root
+          mode: '0644'
+      
+      - name: apply network params
+        command: sysctl --system
+        changed_when: false
+
+      - name: create conntainerd directory
+        file:
+          path: /etc/containerd
+          state: directory
+          mode: '0755'
+          owner: 'root'
+          group: 'root'
+
+      - name: generate default containerd config
+        command: containerd config default
+        register: containerd_config
+        changed_when: false
+
+      - name: write containerd config file
+        copy:
+          dest: /etc/containerd/config.toml
+          content: "{{ containerd_config.stdout }}"
+          owner: root
+          group: root
+          mode: '0644'
+
+      - name: enable SystemdCgroup in containerd config
+        lineinfile:
+          path: /etc/containerd/config.toml
+          regexp: '^(\s*)SystemdCgroup\s*=\s*false'
+          line: '\1SystemdCgroup = true'
+          backrefs: yes
+          state: present
+
+      - name: restart containerd service
+        systemd:
+          name: containerd
+          state: restarted
+          daemon_reload: true
+      
+      - name: enable containerd service
+        systemd:
+          name: containerd
+          enabled: true
+
+      - name: ensure apt key dir exists
+        file:
+          path: /etc/apt/keyrings
+          state: directory
+          owner: root
+          group: root
+          mode: '0755'
+
+      - name: Download kubernetes api key
+        get_url:
+          url: https://pkgs.k8s.io/core:/stable:/v1.31/deb/Release.key
+          dest: /tmp/k8s-release.key
+          mode: '0644'
+
+      - name: download GPG key
+        command: gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg /tmp/k8s-release.key
+        args:
+          creates: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+      - name: add k8s repo
+        apt_repository:
+          repo: "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.31/deb/ /"
+          state: present
+          filename: kubernetes
+          update_cache: true
+
+      - name: clean tmp file
+        file:
+          path: /tmp/k8s-release.key
+          state: absent
+
+      - name: update apt cache
+        apt:
+          update_cache: true
+          cache_valid_time: 3600
+      
+      - name: Install kubelet, kubeadm, kubectl and conntrack
+        apt:
+          name:
+            - kubelet
+            - kubeadm
+            - kubectl
+            - conntrack
+          state: present
+      
+      - name: hold updates
+        dpkg_selections:
+          name: "{{ item }}"
+          selection: hold
+        loop:
+          - kubelet
+          - kubeadm
+          - kubectl
+...

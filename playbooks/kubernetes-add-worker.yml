@@ -1,0 +1,24 @@
+---
+  - name: get add token
+    hosts: control
+    become: true
+    tasks:
+
+      - name: generate token and get join command
+        command: kubeadm token create --print-join-command
+        register: join_command
+
+  - name: add workers
+    hosts: workers
+    become: true
+    tasks:
+      - name: join cluster
+        command: "{{ hostvars[groups['control'][0]]['join_command'].stdout }}"
+        args:
+          creates: /etc/kubernetes/kubelet.conf
+        register: join_result
+
+      - name: join result
+        debug:
+          var: join_result.stdout_lines
+...

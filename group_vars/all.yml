@@ -1,0 +1,4 @@
+---
+gitlab_external_url: "https://gitlab.goose-gourami.ts.net"
+gitlab_ssl_cert_name: "gitlab.goose-gourami.ts.net"
+gitlab_root_password: "MySecurePass123!"

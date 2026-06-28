@@ -1,0 +1,29 @@
+# GitLab конфигурация
+external_url '{{ gitlab_external_url }}'
+
+# Отключаем Let's Encrypt
+letsencrypt['enable'] = false
+letsencrypt['auto_renew'] = false
+
+# SSL сертификаты
+nginx['ssl_certificate'] = "/etc/gitlab/ssl/{{ gitlab_ssl_cert_name }}.crt"
+nginx['ssl_certificate_key'] = "/etc/gitlab/ssl/{{ gitlab_ssl_cert_name }}.key"
+nginx['redirect_http_to_https'] = true
+
+# Отключаем мониторинг
+prometheus_monitoring['enable'] = false
+alertmanager['enable'] = false
+node_exporter['enable'] = false
+redis_exporter['enable'] = false
+postgres_exporter['enable'] = false
+gitlab_exporter['enable'] = false
+
+# Отключаем Gravatar
+gitlab_rails['gravatar_enabled'] = false
+
+# Разрешаем регистрацию
+gitlab_rails['gitlab_signup_enabled'] = true
+gitlab_rails['gitlab_default_projects_features_visibility'] = 'public'
+
+# SSH порт
+gitlab_rails['gitlab_shell_ssh_port'] = 22

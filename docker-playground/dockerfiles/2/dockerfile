@@ -1,0 +1,14 @@
+FROM golang:1.21-alpine AS builder
+WORKDIR /app
+COPY ./main.go .
+RUN go build -o server main.go
+
+FROM alpine:3.19
+WORKDIR /app
+RUN adduser --system --no-create-home appuser
+COPY --from=builder /app/server ./
+HEALTHCHECK --interval=30s --timeout=3s \
+    CMD wget -q --spider http://localhost:8080/health || exit 1
+VOLUME [ "/data" ]
+EXPOSE 8080
+CMD [ "./server" ]
